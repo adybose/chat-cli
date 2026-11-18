@@ -3,6 +3,11 @@
 # System and Core dependencies
 import os
 import sys
+import warnings
+
+# macOS system Python links ssl against LibreSSL; urllib3 v2 warns about it on import.
+# HTTPS still works, so hide this one warning. Must run before anything imports urllib3.
+warnings.filterwarnings("ignore", message="urllib3 v2 only supports OpenSSL")
 
 # Read config
 import yaml

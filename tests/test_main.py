@@ -1,5 +1,6 @@
 import os
 import runpy
+import subprocess
 import sys
 from unittest import mock
 
@@ -50,6 +51,13 @@ def test_print_usage_safety_off(monkeypatch, capsys):
 def test_version_is_semver():
     import re
     assert re.fullmatch(r"\d+\.\d+\.\d+", app.__version__)
+
+
+def test_importing_main_hides_urllib3_openssl_warning():
+    result = subprocess.run([sys.executable, "-c", "import main"], cwd=ROOT,
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "NotOpenSSLWarning" not in result.stderr
 
 
 # ---------- read_config ----------
