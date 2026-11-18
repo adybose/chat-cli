@@ -21,7 +21,12 @@ def check_for_issue(response):
       Check for issues with executing the request
       If a response is received, checks if the response is a valid command by calling get_valid_shell_commands()
     """
-    prefixes = ("Sorry", "I'm sorry", "Sorry, but the question is not clear", "I'm", "I am")
+    if not response.strip():
+        print(colored("Failed: the model returned an empty response. "
+                      "If you are using a reasoning model, try raising max_completion_tokens in config.yaml.", 'red'))
+        sys.exit(-1)
+
+    prefixes = tuple(p.lower() for p in ("Sorry", "I'm sorry", "Sorry, but the question is not clear", "I'm", "I am"))
     if response.lower().startswith(prefixes):
         print(colored("Failed: " + response, 'red'))
         sys.exit(-1)

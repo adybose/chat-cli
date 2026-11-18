@@ -10,7 +10,12 @@ TARGET_FULLPATH=$TARGET_DIR/main.py
 mkdir -p $TARGET_DIR
 
 echo "- Copying files..."
-cp main.py prompt.txt config.yaml $TARGET_DIR
+cp -R main.py config.yaml app $TARGET_DIR
+if [ -f .env ]; then
+  echo "- Copying .env (API key)..."
+  cp .env $TARGET_DIR
+  chmod 600 $TARGET_DIR/.env
+fi
 chmod +x $TARGET_FULLPATH
 
 # Creates two aliases for use
@@ -35,7 +40,7 @@ else
 fi
 
 echo
-echo "Setup Complete! Successfully installed chat-cli v0.1"
+echo "Setup Complete! Successfully installed chat-cli v0.2"
 echo "Run this script when there is a new update. Follow https://github.com/adybose/chat-cli"
 echo
 echo "Make sure you have the OpenAI API key set via one of these options:" 

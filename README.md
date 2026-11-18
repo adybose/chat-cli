@@ -27,7 +27,7 @@ There are two base commands available for using the application:
 Just type `chat` or `clio` to see the detailed usage information like shown below:
 ```
 
-chat-cli v0.1
+chat-cli v0.2
 AI Superpowers in your Terminal >_
 
 Usage: [ALIAS] [OPTION] [PROMPT]
@@ -42,9 +42,9 @@ Options:
   -a, --ask         Ask the user for confirmation before executing any command.
                     Used only after the alias name and before PROMPT along with Safety config set to 'Off'"
 
-* Model        : gpt-3.5-turbo
-* Temperature  : 0
-* Max. Tokens  : 500
+* Model        : gpt-5
+* Temperature  : 1
+* Max. Tokens  : 4000
 * Safety       : On
 
 ```
@@ -65,7 +65,7 @@ clio show me the top three processes consuming the most CPU
 
     Just type `chat` from your terminal to start **chat-cli** in an interactive Shell Mode like so:
     ```
-    chat-cli v0.1 | Using Model: gpt-3.5-turbo | Using Agent: clio | Just Enter your query and Press Enter to get the response. Press Esc for Help, Ctr+C to Exit
+    chat-cli v0.2 | Using Model: gpt-5 | Using Agent: clio | Just Enter your query and Press Enter to get the response. Press Esc for Help, Ctr+C to Exit
     ```
 
 

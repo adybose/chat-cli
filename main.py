@@ -21,7 +21,7 @@ colorama.init()
 # Print the usage information upon base command invokation
 def print_usage():
     print()
-    print("chat-cli v0.1")
+    print("chat-cli v0.2")
     print("AI Superpowers in your Terminal >_")
     print()
     print("Usage:                   [ALIAS] [OPTION] [PROMPT]")
@@ -38,7 +38,7 @@ def print_usage():
     print()
     print("* Model        : " + str(config["model"]))
     print("* Temperature  : " + str(config["temperature"]))
-    print("* Max. Tokens  : " + str(config["max_tokens"]))
+    print("* Max. Tokens  : " + str(config["max_completion_tokens"]))
     print("* Safety       : On" if bool(config["safety"]) is True else "* Safety       : Off")
     print()
 

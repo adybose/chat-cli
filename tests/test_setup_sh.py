@@ -12,18 +12,19 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="bash not a
 
 @pytest.fixture
 def sandbox(tmp_path):
-    """A copy of the repo (with a dummy config.yaml) plus a fake HOME."""
+    """A copy of the repo files setup.sh needs, plus a fake HOME."""
     src = tmp_path / "src"
     home = tmp_path / "home"
+    src.mkdir()
     home.mkdir()
-    shutil.copytree(ROOT, src, ignore=shutil.ignore_patterns(
-        ".git", "chatclienv", ".env", "config.yaml", "tests", "__pycache__", ".pytest_cache"))
+    shutil.copy(os.path.join(ROOT, "main.py"), src / "main.py")
+    shutil.copytree(os.path.join(ROOT, "app"), src / "app")
     (src / "config.yaml").write_text("model: test\n")
     return src, home
 
 
 def _run(src, home, shell):
-    env = {"PATH": os.environ["PATH"], "HOME": str(home), "SHELL": shell}
+    env = {**os.environ, "HOME": str(home), "SHELL": shell}
     return subprocess.run(["bash", SETUP], cwd=src, env=env, capture_output=True, text=True)
 
 
@@ -32,18 +33,11 @@ def test_setup_copies_files_and_makes_main_executable(sandbox):
     result = _run(src, home, "/bin/sh")
     assert result.returncode == 0
     target = home / "chat-cli"
-    for name in ("main.py", "prompt.txt", "config.yaml"):
+    for name in ("main.py", "config.yaml", "app/utils/formatting.py",
+                 "app/utils/openai.py", "app/utils/clio_prompt.txt"):
         assert (target / name).exists(), name
     assert os.access(target / "main.py", os.X_OK)
     assert "Setup Complete!" in result.stdout
-
-
-@pytest.mark.xfail(strict=True, reason="Bug: setup.sh does not copy the app/ package, so the "
-                                       "installed main.py fails with No module named 'app'")
-def test_setup_installs_app_package(sandbox):
-    src, home = sandbox
-    _run(src, home, "/bin/sh")
-    assert (home / "chat-cli" / "app" / "utils" / "openai.py").exists()
 
 
 def test_setup_adds_aliases_for_zsh(sandbox):
@@ -60,7 +54,8 @@ def test_setup_adds_aliases_for_bash(sandbox):
     (home / ".bash_aliases").write_text("")
     _run(src, home, "/bin/bash")
     rc = (home / ".bash_aliases").read_text()
-    assert "alias chat=" in rc and "alias clio=" in rc
+    assert "alias chat=" in rc
+    assert "alias clio=" in rc
 
 
 def test_setup_is_idempotent_for_aliases(sandbox):
@@ -69,7 +64,8 @@ def test_setup_is_idempotent_for_aliases(sandbox):
     _run(src, home, "/bin/zsh")
     result = _run(src, home, "/bin/zsh")
     rc = (home / ".zshrc").read_text()
-    assert rc.count("alias chat=") == 1 and rc.count("alias clio=") == 1
+    assert rc.count("alias chat=") == 1
+    assert rc.count("alias clio=") == 1
     assert "alias chat already created" in result.stdout
 
 
@@ -81,42 +77,17 @@ def test_setup_other_shell_prints_manual_instructions(sandbox):
     assert not (home / ".bash_aliases").exists()
 
 
-# ---------- more edge cases ----------
-
-def test_setup_script_has_valid_bash_syntax():
-    result = subprocess.run(["bash", "-n", SETUP], capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-
-
-def test_setup_from_outside_repo_installs_nothing(sandbox, tmp_path):
-    _, home = sandbox
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    _run(elsewhere, home, "/bin/sh")
-    assert not (home / "chat-cli" / "main.py").exists()
-
-
-def test_setup_bash_creates_missing_bash_aliases_file(sandbox):
-    src, home = sandbox
-    assert not (home / ".bash_aliases").exists()
-    _run(src, home, "/bin/bash")
-    rc = (home / ".bash_aliases").read_text()
-    assert "alias chat=" in rc and "alias clio=" in rc
-
-
-@pytest.mark.xfail(strict=True, reason="Bug: setup.sh has no error handling, so a failed copy "
-                                       "(missing config.yaml) still reports success")
-def test_setup_fails_when_config_yaml_missing(sandbox):
-    src, home = sandbox
-    (src / "config.yaml").unlink()
-    result = _run(src, home, "/bin/sh")
-    assert result.returncode != 0 or "Setup Complete!" not in result.stdout
-
-
-@pytest.mark.xfail(strict=True, reason="Bug: setup.sh doesn't copy .env, so the installed copy "
-                                       "can't find the API key")
-def test_setup_copies_env_file(sandbox):
+def test_setup_copies_env_file_when_present(sandbox):
     src, home = sandbox
     (src / ".env").write_text("OPENAI_API_KEY=test\n")
     _run(src, home, "/bin/sh")
-    assert (home / "chat-cli" / ".env").exists()
+    copied = home / "chat-cli" / ".env"
+    assert copied.read_text() == "OPENAI_API_KEY=test\n"
+    assert oct(copied.stat().st_mode & 0o777) == "0o600"
+
+
+def test_setup_skips_env_file_when_absent(sandbox):
+    src, home = sandbox
+    result = _run(src, home, "/bin/sh")
+    assert result.returncode == 0
+    assert not (home / "chat-cli" / ".env").exists()

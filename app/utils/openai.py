@@ -57,25 +57,32 @@ def get_os_friendly_name():
         return os_name
 
 
-# Construct the full prompt input
-def get_full_prompt(user_prompt, shell):
+# Build the system prompt from the clio_prompt.txt template
+def get_system_prompt(shell):
     ## Find the executing directory (e.g. when alias is set)
-    ## so that we can find the prompt.txt file
+    ## so that we can find the clio_prompt.txt file
     clio_path = os.path.abspath(__file__)
     prompt_path = os.path.dirname(clio_path)
 
-    ## Load the base prompt and prepare it
+    ## Load the base prompt and fill in the shell and OS
     prompt_file = os.path.join(prompt_path, "clio_prompt.txt")
-    pre_prompt = open(prompt_file,"r").read()
-    pre_prompt = pre_prompt.replace("{shell}", shell)
-    pre_prompt = pre_prompt.replace("{os}", get_os_friendly_name())
-    prompt = pre_prompt + user_prompt
+    with open(prompt_file, "r") as file:
+        system_prompt = file.read()
+    system_prompt = system_prompt.replace("{shell}", shell)
+    system_prompt = system_prompt.replace("{os}", get_os_friendly_name())
+    return system_prompt.strip()
 
-    # format the entered prompt to make it a question
-    if prompt[-1:] != "?" and prompt[-1:] != ".":
-        prompt+="?"
 
-    return prompt
+# Format the entered prompt to make it a question
+def format_question(text):
+    if text[-1:] != "?" and text[-1:] != ".":
+        text += "?"
+    return text
+
+
+# Construct the full prompt input (system prompt followed by the user's question)
+def get_full_prompt(user_prompt, shell):
+    return format_question(get_system_prompt(shell) + " " + user_prompt)
 
 
 # Call OpenAI using the OpenAI API key with the composed prompt
@@ -86,22 +93,20 @@ def call_open_ai(query, shell, config):
         sys.exit(-1)
         # TODO: Even if there is no user prompt, we need to check for more args like --help
  
-    # Load the correct prompt based on Shell and OS and append the user's prompt
-    prompt = get_full_prompt(query, shell)
-
-    # Make the first line also the system prompt
-    system_prompt = prompt[1]
-    #print(prompt)
+    # The rules from clio_prompt.txt (for this Shell and OS) are the system prompt,
+    # and the user's question is sent on its own as the user message
+    system_prompt = get_system_prompt(shell)
+    user_prompt = format_question(query)
 
     # Call the ChatGPT API
     response = openai.ChatCompletion.create(
         model = config["model"],
         messages = [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt}
+            {"role": "user", "content": user_prompt}
         ],
         temperature = config["temperature"],
-        max_tokens = config["max_tokens"],
+        max_completion_tokens = config["max_completion_tokens"],
     )
  
     return response.choices[0].message.content.strip()
