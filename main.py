@@ -10,6 +10,7 @@ import yaml
 # Formatting and colorization
 import colorama
 
+from app import __version__
 from app.utils.formatting import  check_for_issue, check_for_markdown, display_response_command_and_prompt_user_input, evaluate_input
 from app.utils.openai import call_open_ai, set_api_key
 
@@ -21,7 +22,7 @@ colorama.init()
 # Print the usage information upon base command invokation
 def print_usage():
     print()
-    print("chat-cli v0.2")
+    print("chat-cli v" + __version__)
     print("AI Superpowers in your Terminal >_")
     print()
     print("Usage:                   [ALIAS] [OPTION] [PROMPT]")

@@ -5,6 +5,7 @@ from unittest import mock
 
 import pytest
 
+import app
 import main
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -25,7 +26,7 @@ def test_print_usage_shows_header_and_options(monkeypatch, capsys):
     monkeypatch.setattr(main, "config", CONFIG, raising=False)
     main.print_usage()
     out = capsys.readouterr().out
-    assert "chat-cli v0.2" in out
+    assert "chat-cli v" + app.__version__ in out
     assert "-a, --ask" in out
     assert "chat" in out and "clio" in out
 
@@ -44,6 +45,11 @@ def test_print_usage_safety_off(monkeypatch, capsys):
     monkeypatch.setattr(main, "config", {**CONFIG, "safety": False}, raising=False)
     main.print_usage()
     assert "* Safety       : Off" in capsys.readouterr().out
+
+
+def test_version_is_semver():
+    import re
+    assert re.fullmatch(r"\d+\.\d+\.\d+", app.__version__)
 
 
 # ---------- read_config ----------

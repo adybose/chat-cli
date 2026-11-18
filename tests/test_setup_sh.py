@@ -4,6 +4,8 @@ import subprocess
 
 import pytest
 
+import app
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SETUP = os.path.join(ROOT, "setup.sh")
 
@@ -37,7 +39,7 @@ def test_setup_copies_files_and_makes_main_executable(sandbox):
                  "app/utils/openai.py", "app/utils/clio_prompt.txt"):
         assert (target / name).exists(), name
     assert os.access(target / "main.py", os.X_OK)
-    assert "Setup Complete!" in result.stdout
+    assert "Setup Complete! Successfully installed chat-cli v" + app.__version__ in result.stdout
 
 
 def test_setup_adds_aliases_for_zsh(sandbox):

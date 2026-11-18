@@ -40,7 +40,8 @@ else
 fi
 
 echo
-echo "Setup Complete! Successfully installed chat-cli v0.2"
+VERSION=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' app/__init__.py)
+echo "Setup Complete! Successfully installed chat-cli v$VERSION"
 echo "Run this script when there is a new update. Follow https://github.com/adybose/chat-cli"
 echo
 echo "Make sure you have the OpenAI API key set via one of these options:" 
