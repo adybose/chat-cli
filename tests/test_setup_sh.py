@@ -32,6 +32,11 @@ def _run(src, home, shell):
     return subprocess.run(["bash", SETUP], cwd=src, env=env, capture_output=True, text=True)
 
 
+def test_setup_script_has_valid_bash_syntax():
+    result = subprocess.run(["bash", "-n", SETUP], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
 def test_setup_copies_files_and_makes_main_executable(sandbox):
     src, home = sandbox
     result = _run(src, home, "/bin/sh")

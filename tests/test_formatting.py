@@ -66,6 +66,10 @@ def test_check_for_markdown_detects_fence_at_start():
         fmt.check_for_markdown("```ls```")
 
 
+def test_check_for_markdown_ignores_inline_backticks():
+    assert fmt.check_for_markdown("echo `date`") is None
+
+
 # ---------- missing_posix_display ----------
 
 def test_missing_posix_display_true_when_empty():
@@ -105,6 +109,13 @@ def test_evaluate_input_does_nothing_otherwise(user_input):
     ai.assert_not_called()
 
 
+@pytest.mark.parametrize("user_input", ["yes", " y", "Yes"])
+def test_evaluate_input_only_exact_y_runs(user_input):
+    with mock.patch.object(fmt.subprocess, "run") as run:
+        fmt.evaluate_input(user_input, "ls", "/bin/bash", CONFIG_SAFE)
+    run.assert_not_called()
+
+
 @pytest.mark.parametrize("user_input", ["c", "C"])
 def test_evaluate_input_copies_to_clipboard(user_input, capsys):
     with mock.patch.object(fmt, "missing_posix_display", return_value=False), \
@@ -138,6 +149,15 @@ def test_evaluate_input_modify_reprompts_and_recurses(user_input):
     md.assert_called_once_with("ls -a")
     disp.assert_called_once_with("ls -a", CONFIG_SAFE, True)
     run.assert_called_once_with(["/bin/bash", "-c", "ls -a"], shell=False)
+
+
+def test_evaluate_input_modify_with_empty_prompt_exits(capsys):
+    # Uses the real call_open_ai, which exits before any API call on an empty prompt.
+    with mock.patch("builtins.input", return_value=""):
+        with pytest.raises(SystemExit) as exc:
+            fmt.evaluate_input("m", "ls", "/bin/bash", CONFIG_SAFE)
+    assert exc.value.code == -1
+    assert "No user prompt specified." in capsys.readouterr().out
 
 
 # ---------- display_response_command_and_prompt_user_input ----------
@@ -187,7 +207,21 @@ def test_display_keeps_safety_on_when_not_configured(config):
     inp.assert_called_once()
 
 
+def test_display_safety_zero_behaves_like_false():
+    with mock.patch("builtins.input") as inp:
+        assert fmt.display_response_command_and_prompt_user_input("ls", {**CONFIG_SAFE, "safety": 0}) == "Y"
+    inp.assert_not_called()
+
+
 # ---------- clipboard ----------
+
+def test_evaluate_input_copy_on_windows_skips_display_check():
+    with mock.patch.object(fmt.os, "name", "nt"), \
+         mock.patch.object(fmt, "missing_posix_display", side_effect=AssertionError("not on Windows")), \
+         mock.patch.object(fmt.pyperclip, "copy") as copy:
+        fmt.evaluate_input("c", "dir", "powershell.exe", CONFIG_SAFE)
+    copy.assert_called_once_with("dir")
+
 
 def test_clipboard_is_available_on_macos_without_display():
     with mock.patch.object(fmt.os, "name", "posix"), \

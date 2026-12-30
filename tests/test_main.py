@@ -180,6 +180,16 @@ def test_main_ask_flag(flag):
     assert m["evaluate_input"].call_args[0][4] is True
 
 
+def test_main_ask_flag_without_prompt_exits_before_api_call(capsys):
+    # Real call_open_ai: it exits on the empty prompt; the conftest guard proves no API call is made.
+    with mock.patch.object(sys, "argv", ["main.py", "-a"]), \
+         mock.patch.object(main, "read_config", return_value=CONFIG):
+        with pytest.raises(SystemExit) as exc:
+            main.main()
+    assert exc.value.code == -1
+    assert "No user prompt specified." in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("flag", ["-v", "--version"])
 def test_version_needs_no_config_key_or_request(flag, tmp_path):
     """Run a real copy without config.yaml and .env, the way an installed alias does."""

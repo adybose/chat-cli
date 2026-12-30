@@ -117,6 +117,12 @@ def test_system_prompt_substitutes_and_strips():
         assert oa.get_system_prompt("/bin/zsh") == "You run /bin/zsh on Darwin/macOS. Question:"
 
 
+def test_system_prompt_replaces_every_placeholder():
+    with _patch_template("{shell} and {shell} on {os} and {os}"), \
+         mock.patch.object(oa, "get_os_friendly_name", return_value="OS"):
+        assert oa.get_system_prompt("/bin/sh") == "/bin/sh and /bin/sh on OS and OS"
+
+
 def test_system_prompt_from_real_template_file():
     with mock.patch.object(oa, "get_os_friendly_name", return_value="Linux/Test"):
         system = oa.get_system_prompt("/bin/bash")
@@ -170,6 +176,13 @@ def create():
 def _api_error(error_class, status, **body):
     request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
     return error_class(body.get("message", "error"), response=httpx.Response(status, request=request), body=body)
+
+
+def test_unmocked_api_call_is_blocked(monkeypatch):
+    """The conftest guard stops a test that forgets to mock the client."""
+    monkeypatch.setattr(oa.openai, "api_key", "test-key")
+    with pytest.raises(AssertionError, match="must not call the OpenAI API"):
+        oa.call_open_ai("list files", "/bin/bash", CONFIG)
 
 
 @pytest.mark.parametrize("query", ["", "   "])

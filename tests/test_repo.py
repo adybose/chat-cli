@@ -7,42 +7,39 @@ import yaml
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
+# Requirement name -> module name, where they differ
+MODULES = {"pyyaml": "yaml", "python-dotenv": "dotenv"}
+
 
 def _read(*parts):
-    with open(os.path.join(ROOT, *parts)) as f:
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
         return f.read()
 
 
-def _requirement_names():
-    names = []
-    for line in _read("requirements.txt").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#"):
-            names.append(re.split(r"[<>=!~\[ ]", line, 1)[0].lower())
-    return names
+def _requirements():
+    """Map each requirement's name to its version specifier."""
+    lines = [line.strip() for line in _read("requirements.txt").splitlines()]
+    matches = [re.match(r"([A-Za-z0-9_.-]+)(.*)", line) for line in lines if line and not line.startswith("#")]
+    return {m.group(1).lower(): m.group(2).replace(" ", "") for m in matches}
 
 
-def test_config_example_is_valid_yaml_with_all_keys_the_code_reads():
+def _imported_modules():
+    sources = _read("main.py") + _read("app", "utils", "openai.py") + _read("app", "utils", "formatting.py")
+    return set(re.findall(r"^\s*(?:import|from) (\w+)", sources, re.M))
+
+
+def test_config_example_has_the_documented_defaults():
     cfg = yaml.safe_load(_read("config.yaml.example"))
-    for key in ("model", "temperature", "max_tokens", "safety", "openai_api_key"):
-        assert key in cfg, key
-
-
-def test_config_example_defaults_to_gpt_35():
-    cfg = yaml.safe_load(_read("config.yaml.example"))
-    assert cfg["model"] == "gpt-3.5-turbo"
-    assert cfg["temperature"] == 0
-    assert cfg["max_tokens"] == 500
+    assert cfg["model"] == "gpt-6.2-sol"
+    assert cfg["reasoning_effort"] == "medium"
+    assert cfg["max_completion_tokens"] == 4000
     assert cfg["safety"] is True
+    assert "openai_api_key" in cfg
 
 
-def test_clio_prompt_has_shell_and_os_placeholders():
-    text = _read("app", "utils", "clio_prompt.txt")
+def test_system_prompt_has_shell_and_os_placeholders():
+    text = _read("app", "utils", "system_prompt.txt")
     assert "{shell}" in text and "{os}" in text
-
-
-def test_root_prompt_txt_matches_clio_prompt():
-    assert _read("prompt.txt") == _read("app", "utils", "clio_prompt.txt")
 
 
 def test_main_py_has_shebang_and_is_executable():
@@ -60,20 +57,15 @@ def test_main_py_has_shebang_and_is_executable():
     ("openai", "openai"),
 ])
 def test_every_third_party_import_is_in_requirements(module, requirement):
-    sources = _read("main.py") + _read("app", "utils", "openai.py") + _read("app", "utils", "formatting.py")
-    assert re.search(rf"^\s*(import|from) {module}\b", sources, re.M), f"{module} is not imported"
-    assert requirement in _requirement_names()
+    assert module in _imported_modules()
+    assert requirement in _requirements()
 
 
-def test_psutil_is_listed_but_unused():
-    """Documents a stale dependency: psutil is in requirements.txt but nothing imports it."""
-    sources = _read("main.py") + _read("app", "utils", "openai.py") + _read("app", "utils", "formatting.py")
-    assert "psutil" in _requirement_names()
-    assert "psutil" not in sources
+def test_every_requirement_is_imported():
+    unused = {name for name in _requirements() if MODULES.get(name, name) not in _imported_modules()}
+    assert not unused
 
 
-@pytest.mark.xfail(strict=True, reason="Bug: requirements.txt doesn't pin openai<1, but the code uses "
-                                       "openai.ChatCompletion, which openai>=1.0 removed")
-def test_requirements_pin_openai_below_1():
-    line = next(l for l in _read("requirements.txt").splitlines() if l.lower().startswith("openai"))
-    assert "<1" in line.replace(" ", "")
+def test_requirements_need_the_openai_client_api():
+    """openai.OpenAI(...) only exists in openai>=1."""
+    assert re.match(r">=[1-9]", _requirements()["openai"])
