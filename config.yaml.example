@@ -1,9 +1,15 @@
-model: gpt-3.5-turbo  # If you have access to gpt-4 API already, you can update this.
-temperature: 0
-max_tokens: 500
+# Any OpenAI chat model you have access to. Models get retired over time: https://developers.openai.com/api/docs/deprecations
+model: gpt-6.2-sol
+# How much a reasoning model thinks before it answers: low, medium, high, xhigh or max. Lower is faster and cheaper.
+reasoning_effort: medium
+# Upper limit of tokens for the reply, including the reasoning tokens
+max_completion_tokens: 4000
+# Not set, because gpt-6.2-sol doesn't support it. Only for models that do (0-2):
+# temperature: 0
 
-# Safety: If set to False, commands returned from the AI will be run *without* prompting the user.
+# Safety: If set to false, commands returned from the AI will be run *without* prompting the user.
 safety: true
 
-# Open AI API Key (optional, uncomment the below line to enable): The key can aso be provided via environment variable (OPENAI_API_KEY), .env, or ~/.openai.apikey file
+# OpenAI API Key (optional): replace the placeholder below with your key, or leave it as is and provide the key
+# via the OPENAI_API_KEY environment variable or the .env file instead (those take precedence).
 openai_api_key: OPENAI_API_KEY(sk-...)
