@@ -43,6 +43,11 @@ def test_print_usage_shows_config_values(capsys):
     assert "* Safety       : On" in out
 
 
+def test_print_usage_shows_reasoning_effort(capsys):
+    main.print_usage({**CONFIG, "reasoning_effort": "medium"})
+    assert "* Effort       : medium" in capsys.readouterr().out
+
+
 def test_print_usage_safety_off(capsys):
     main.print_usage({**CONFIG, "safety": False})
     assert "* Safety       : Off" in capsys.readouterr().out
@@ -51,6 +56,7 @@ def test_print_usage_safety_off(capsys):
 def test_print_usage_without_optional_settings(capsys):
     main.print_usage({"model": "m"})
     out = capsys.readouterr().out
+    assert "* Effort       : API default" in out
     assert "* Temperature  : API default" in out
     assert "* Max. Tokens  : API default" in out
     assert "* Safety       : On" in out

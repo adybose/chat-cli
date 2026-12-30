@@ -1,6 +1,11 @@
-model: gpt-5  # Any OpenAI chat model you have access to. Reasoning models like gpt-5 only support temperature 1.
-temperature: 1
+# Any OpenAI chat model you have access to. Models get retired over time: https://developers.openai.com/api/docs/deprecations
+model: gpt-6.2-sol
+# How much a reasoning model thinks before it answers: low, medium, high, xhigh or max. Lower is faster and cheaper.
+reasoning_effort: medium
+# Upper limit of tokens for the reply, including the reasoning tokens
 max_completion_tokens: 4000
+# Not set, because gpt-6.2-sol doesn't support it. Only for models that do (0-2):
+# temperature: 0
 
 # Safety: If set to false, commands returned from the AI will be run *without* prompting the user.
 safety: true

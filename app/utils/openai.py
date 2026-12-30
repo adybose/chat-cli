@@ -146,7 +146,7 @@ def get_config_hint(error, config):
     if code == "model_not_found" or param == "model":
         return (f"Check 'model' in config.yaml: '{(config or {}).get('model')}' is not available to your API key "
                 f"(it may have been retired, see {DEPRECATIONS_URL}).")
-    if param in ("temperature", "max_completion_tokens"):
+    if param in ("temperature", "reasoning_effort", "max_completion_tokens"):
         return (f"Check '{param}' in config.yaml: the model '{(config or {}).get('model')}' does not accept this "
                 f"value. Change it, or remove it to use the API default.")
     return None
@@ -174,6 +174,9 @@ def call_open_ai(query, shell, config):
     # temperature is optional: not every model supports it, e.g. reasoning models may only accept the default
     if config.get("temperature") is not None:
         request["temperature"] = config["temperature"]
+    # reasoning_effort is optional: only reasoning models support it, and each model has its own default
+    if config.get("reasoning_effort") is not None:
+        request["reasoning_effort"] = config["reasoning_effort"]
     # max_completion_tokens is optional in the API; the deprecated max_tokens parameter is never sent
     max_completion_tokens = get_max_completion_tokens(config)
     if max_completion_tokens is not None:

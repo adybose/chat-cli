@@ -205,6 +205,18 @@ def test_call_open_ai_omits_unset_optional_settings(create):
     assert set(create.call_args.kwargs) == {"model", "messages"}
 
 
+def test_call_open_ai_sends_reasoning_effort_when_set(create):
+    oa.call_open_ai("list files", "/bin/bash", {"model": "m", "reasoning_effort": "medium"})
+    assert create.call_args.kwargs["reasoning_effort"] == "medium"
+
+
+def test_example_config_sends_no_temperature(create):
+    """The default model rejects requests that set a temperature."""
+    with open(os.path.join(ROOT, "config.yaml.example")) as file:
+        oa.call_open_ai("list files", "/bin/bash", yaml.safe_load(file))
+    assert set(create.call_args.kwargs) == {"model", "messages", "reasoning_effort", "max_completion_tokens"}
+
+
 def test_call_open_ai_sends_system_prompt_and_question_separately(create):
     with mock.patch.object(oa, "get_os_friendly_name", return_value="Linux/Test"):
         oa.call_open_ai("list files", "/bin/zsh", CONFIG)
@@ -225,6 +237,7 @@ def test_call_open_ai_reports_api_error_without_traceback(create, capsys):
 @pytest.mark.parametrize("error_class, status, body, hint", [
     ("NotFoundError", 404, {"code": "model_not_found"}, "Check 'model' in config.yaml"),
     ("BadRequestError", 400, {"param": "temperature"}, "Check 'temperature' in config.yaml"),
+    ("BadRequestError", 400, {"param": "reasoning_effort"}, "Check 'reasoning_effort' in config.yaml"),
 ])
 def test_call_open_ai_points_at_rejected_setting(create, capsys, error_class, status, body, hint):
     create.side_effect = _api_error(getattr(oa.openai, error_class), status, **body)

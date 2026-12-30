@@ -38,8 +38,9 @@ Options:
   -h, --help        Show this usage information.
   -v, --version     Show the installed version.
 
-* Model        : gpt-5
-* Temperature  : 1
+* Model        : gpt-6.2-sol
+* Effort       : medium
+* Temperature  : API default
 * Max. Tokens  : 4000
 * Safety       : On
 
@@ -66,7 +67,7 @@ chat --version
 
     Just type `chat` from your terminal to start **chat-cli** in an interactive Shell Mode like so:
     ```
-    chat-cli v0.2.0 | Using Model: gpt-5 | Using Agent: clio | Just Enter your query and Press Enter to get the response. Press Esc for Help, Ctrl+C to Exit
+    chat-cli v0.2.0 | Using Model: gpt-6.2-sol | Using Agent: clio | Just Enter your query and Press Enter to get the response. Press Esc for Help, Ctrl+C to Exit
     ```
 
 
@@ -92,7 +93,7 @@ To begin the setup for the application, first you need to download the project r
   pip3 install -r requirements.txt
   ```
 
-- Create a **config.yaml** configuration file from **config.yaml.example** template file. You can specify which OpenAI model you want to query, and other settings in this file. The safety switch can also be found in this configuration file.
+- Create a **config.yaml** configuration file from **config.yaml.example** template file. You can specify which OpenAI model you want to query (`gpt-6.2-sol` by default), its `reasoning_effort`, and other settings in this file. The safety switch can also be found in this configuration file.
 - Create a **.env** file from the **.env.example** file to store environment variables that you want for this application.
 
 

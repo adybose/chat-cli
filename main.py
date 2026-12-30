@@ -52,8 +52,10 @@ def print_usage(config):
     print("    -v, --version        Show the installed version.")
     print()
     temperature = config.get("temperature")
+    reasoning_effort = config.get("reasoning_effort")
     max_completion_tokens = get_max_completion_tokens(config)
     print("* Model        : " + str(config["model"]))
+    print("* Effort       : " + (str(reasoning_effort) if reasoning_effort is not None else "API default"))
     print("* Temperature  : " + (str(temperature) if temperature is not None else "API default"))
     print("* Max. Tokens  : " + (str(max_completion_tokens) if max_completion_tokens is not None else "API default"))
     # Safety is only off when explicitly disabled (false/0), matching the confirmation prompt logic
