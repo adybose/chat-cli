@@ -2,8 +2,9 @@ model: gpt-5  # Any OpenAI chat model you have access to. Reasoning models like 
 temperature: 1
 max_completion_tokens: 4000
 
-# Safety: If set to False, commands returned from the AI will be run *without* prompting the user.
+# Safety: If set to false, commands returned from the AI will be run *without* prompting the user.
 safety: true
 
-# Open AI API Key (optional, uncomment the below line to enable): The key can aso be provided via environment variable (OPENAI_API_KEY), .env, or ~/.openai.apikey file
+# OpenAI API Key (optional): replace the placeholder below with your key, or leave it as is and provide the key
+# via the OPENAI_API_KEY environment variable or the .env file instead (those take precedence).
 openai_api_key: OPENAI_API_KEY(sk-...)

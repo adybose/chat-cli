@@ -1,9 +1,18 @@
+import os
 from unittest import mock
 
 import pytest
+import yaml
 
 from app.utils import openai as oa
 
+try:
+    import httpx2 as httpx  # HTTP library of openai>=3
+except ImportError:
+    import httpx
+
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 CONFIG = {
     "model": "gpt-3.5-turbo",
@@ -37,11 +46,31 @@ def test_set_api_key_calls_load_dotenv(monkeypatch):
     load.assert_called_once()
 
 
-def test_set_api_key_missing_everywhere_raises(monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+@pytest.mark.parametrize("config", [None, {}, {"openai_api_key": None}, {"openai_api_key": ""}])
+def test_set_api_key_missing_everywhere_exits(config, capsys):
     with mock.patch.object(oa.dotenv, "load_dotenv"):
-        with pytest.raises(KeyError):
-            oa.set_api_key({})
+        with pytest.raises(SystemExit) as exc:
+            oa.set_api_key(config)
+    assert exc.value.code == -1
+    assert "No OpenAI API key found" in capsys.readouterr().out
+
+
+def test_set_api_key_skips_placeholder_env_var(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "<YOUR_OPENAI_API_KEY(example: sk-xxx)>")
+    with mock.patch.object(oa.dotenv, "load_dotenv"):
+        oa.set_api_key(CONFIG)
+    assert oa.openai.api_key == "config-key"
+
+
+def test_placeholders_in_example_files_are_detected():
+    with open(os.path.join(ROOT, "config.yaml.example")) as file:
+        assert oa.is_placeholder_api_key(yaml.safe_load(file)["openai_api_key"])
+    with open(os.path.join(ROOT, ".env.example")) as file:
+        assert oa.is_placeholder_api_key(file.read().strip().split("=", 1)[1])
+
+
+def test_real_looking_key_is_not_a_placeholder():
+    assert not oa.is_placeholder_api_key("sk-proj-Ab1_cD2-eF3")
 
 
 # ---------- get_os_friendly_name ----------
@@ -68,7 +97,7 @@ def test_os_name_other():
         assert oa.get_os_friendly_name() == "FreeBSD"
 
 
-# ---------- get_full_prompt ----------
+# ---------- get_system_prompt ----------
 
 TEMPLATE = "You run {shell} on {os}. Question: "
 
@@ -77,49 +106,18 @@ def _patch_template(template=TEMPLATE):
     return mock.patch("builtins.open", mock.mock_open(read_data=template))
 
 
-def test_full_prompt_substitutes_shell_and_os():
-    with _patch_template(), mock.patch.object(oa, "get_os_friendly_name", return_value="Darwin/macOS"):
-        prompt = oa.get_full_prompt("list files", "/bin/zsh")
-    assert prompt == "You run /bin/zsh on Darwin/macOS. Question: list files?"
+def test_system_prompt_is_read_next_to_module():
+    with _patch_template() as opened, mock.patch.object(oa, "get_os_friendly_name", return_value="X"):
+        oa.get_system_prompt("/bin/bash")
+    assert opened.call_args[0][0] == os.path.join(ROOT, "app", "utils", "system_prompt.txt")
 
-
-def test_full_prompt_keeps_trailing_question_mark():
-    with _patch_template(), mock.patch.object(oa, "get_os_friendly_name", return_value="X"):
-        prompt = oa.get_full_prompt("what time is it?", "/bin/bash")
-    assert prompt.endswith("it?")
-    assert not prompt.endswith("??")
-
-
-def test_full_prompt_keeps_trailing_period():
-    with _patch_template(), mock.patch.object(oa, "get_os_friendly_name", return_value="X"):
-        prompt = oa.get_full_prompt("show disk usage.", "/bin/bash")
-    assert prompt.endswith("usage.")
-
-
-def test_full_prompt_reads_clio_prompt_next_to_module():
-    m = mock.mock_open(read_data=TEMPLATE)
-    with mock.patch("builtins.open", m), mock.patch.object(oa, "get_os_friendly_name", return_value="X"):
-        oa.get_full_prompt("hi", "/bin/bash")
-    path = m.call_args[0][0]
-    assert path.endswith("clio_prompt.txt")
-
-
-def test_full_prompt_with_real_template_file():
-    with mock.patch.object(oa, "get_os_friendly_name", return_value="Linux/Test"):
-        prompt = oa.get_full_prompt("list files", "/bin/bash")
-    assert "{shell}" not in prompt
-    assert "{os}" not in prompt
-    assert prompt.endswith("list files?")
-
-
-# ---------- get_system_prompt ----------
 
 def test_system_prompt_substitutes_and_strips():
     with _patch_template(), mock.patch.object(oa, "get_os_friendly_name", return_value="Darwin/macOS"):
         assert oa.get_system_prompt("/bin/zsh") == "You run /bin/zsh on Darwin/macOS. Question:"
 
 
-def test_system_prompt_from_real_clio_prompt_file():
+def test_system_prompt_from_real_template_file():
     with mock.patch.object(oa, "get_os_friendly_name", return_value="Linux/Test"):
         system = oa.get_system_prompt("/bin/bash")
     assert "{shell}" not in system and "{os}" not in system
@@ -132,65 +130,112 @@ def test_system_prompt_from_real_clio_prompt_file():
     ("list files", "list files?"),
     ("what time is it?", "what time is it?"),
     ("show disk usage.", "show disk usage."),
+    ("  list files \n", "list files?"),
 ])
 def test_format_question(text, expected):
     assert oa.format_question(text) == expected
 
 
+# ---------- get_max_completion_tokens ----------
+
+@pytest.mark.parametrize("config, expected", [
+    ({"max_completion_tokens": 10, "max_tokens": 20}, 10),
+    ({"max_tokens": 20}, 20),  # key used by v0.1 config files
+    ({}, None),
+])
+def test_get_max_completion_tokens(config, expected):
+    assert oa.get_max_completion_tokens(config) == expected
+
+
 # ---------- call_open_ai ----------
 
-def _fake_response(content):
+def _fake_response(content, finish_reason="stop"):
     resp = mock.MagicMock()
     resp.choices[0].message.content = content
+    resp.choices[0].finish_reason = finish_reason
     return resp
 
 
-def test_call_open_ai_empty_query_exits(capsys):
+@pytest.fixture
+def create():
+    """The mocked client.chat.completions.create; no request leaves the machine."""
+    with mock.patch.object(oa.openai, "OpenAI") as client_class, \
+         mock.patch.object(oa.openai, "api_key", "test-key"):
+        create = client_class.return_value.chat.completions.create
+        create.client_class = client_class
+        create.return_value = _fake_response("ls")
+        yield create
+
+
+def _api_error(error_class, status, **body):
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    return error_class(body.get("message", "error"), response=httpx.Response(status, request=request), body=body)
+
+
+@pytest.mark.parametrize("query", ["", "   "])
+def test_call_open_ai_empty_query_exits(query, create, capsys):
     with pytest.raises(SystemExit) as exc:
-        oa.call_open_ai("", "/bin/bash", CONFIG)
+        oa.call_open_ai(query, "/bin/bash", CONFIG)
     assert exc.value.code == -1
     assert "No user prompt specified." in capsys.readouterr().out
+    create.assert_not_called()
 
 
-def test_call_open_ai_returns_stripped_content():
-    with mock.patch.object(oa, "get_system_prompt", return_value="rules"), \
-         mock.patch.object(oa, "openai") as fake_openai:
-        fake_openai.ChatCompletion.create.return_value = _fake_response("  ls -la \n")
-        assert oa.call_open_ai("list files", "/bin/bash", CONFIG) == "ls -la"
+def test_call_open_ai_returns_stripped_content(create):
+    create.return_value = _fake_response("  ls -la \n")
+    assert oa.call_open_ai("list files", "/bin/bash", CONFIG) == "ls -la"
 
 
-def test_call_open_ai_passes_config_to_api():
-    with mock.patch.object(oa, "get_system_prompt", return_value="rules"), \
-         mock.patch.object(oa, "openai") as fake_openai:
-        fake_openai.ChatCompletion.create.return_value = _fake_response("ls")
-        oa.call_open_ai("list files", "/bin/bash", CONFIG)
+def test_call_open_ai_returns_empty_string_without_content(create):
+    create.return_value = _fake_response(None)
+    assert oa.call_open_ai("list files", "/bin/bash", CONFIG) == ""
 
-    kwargs = fake_openai.ChatCompletion.create.call_args.kwargs
+
+def test_call_open_ai_passes_key_and_config_to_api(create):
+    oa.call_open_ai("list files", "/bin/bash", CONFIG)
+    create.client_class.assert_called_once_with(api_key="test-key")
+    kwargs = create.call_args.kwargs
     assert kwargs["model"] == CONFIG["model"]
     assert kwargs["temperature"] == CONFIG["temperature"]
     assert kwargs["max_completion_tokens"] == CONFIG["max_completion_tokens"]
-    roles = [m["role"] for m in kwargs["messages"]]
-    assert roles == ["system", "user"]
-    assert kwargs["messages"][0]["content"] == "rules"
-    assert kwargs["messages"][1]["content"] == "list files?"
 
 
-def test_call_open_ai_builds_prompt_from_query_and_shell():
-    with mock.patch.object(oa, "get_system_prompt", return_value="rules") as gsp, \
-         mock.patch.object(oa, "openai") as fake_openai:
-        fake_openai.ChatCompletion.create.return_value = _fake_response("ls")
+def test_call_open_ai_omits_unset_optional_settings(create):
+    oa.call_open_ai("list files", "/bin/bash", {"model": "m"})
+    assert set(create.call_args.kwargs) == {"model", "messages"}
+
+
+def test_call_open_ai_sends_system_prompt_and_question_separately(create):
+    with mock.patch.object(oa, "get_os_friendly_name", return_value="Linux/Test"):
         oa.call_open_ai("list files", "/bin/zsh", CONFIG)
-    gsp.assert_called_once_with("/bin/zsh")
-
-
-def test_call_open_ai_uses_clio_prompt_as_system_prompt():
-    """System message is the filled-in clio_prompt.txt; user message is only the question."""
-    with mock.patch.object(oa, "get_os_friendly_name", return_value="Linux/Test"), \
-         mock.patch.object(oa, "openai") as fake_openai:
-        fake_openai.ChatCompletion.create.return_value = _fake_response("ls")
-        oa.call_open_ai("list files", "/bin/bash", CONFIG)
-    system, user = fake_openai.ChatCompletion.create.call_args.kwargs["messages"]
+    system, user = create.call_args.kwargs["messages"]
     assert system["role"] == "system"
-    assert "translation engine" in system["content"]
-    assert "{shell}" not in system["content"] and "{os}" not in system["content"]
+    assert "/bin/zsh command translation engine on Linux/Test" in system["content"]
     assert user == {"role": "user", "content": "list files?"}
+
+
+def test_call_open_ai_reports_api_error_without_traceback(create, capsys):
+    create.side_effect = _api_error(oa.openai.AuthenticationError, 401, message="Your API key has expired")
+    with pytest.raises(SystemExit) as exc:
+        oa.call_open_ai("list files", "/bin/bash", CONFIG)
+    assert exc.value.code == -1
+    assert "Failed: OpenAI API error: Your API key has expired" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("error_class, status, body, hint", [
+    ("NotFoundError", 404, {"code": "model_not_found"}, "Check 'model' in config.yaml"),
+    ("BadRequestError", 400, {"param": "temperature"}, "Check 'temperature' in config.yaml"),
+])
+def test_call_open_ai_points_at_rejected_setting(create, capsys, error_class, status, body, hint):
+    create.side_effect = _api_error(getattr(oa.openai, error_class), status, **body)
+    with pytest.raises(SystemExit):
+        oa.call_open_ai("list files", "/bin/bash", CONFIG)
+    assert hint in capsys.readouterr().out
+
+
+def test_call_open_ai_rejects_cut_off_reply(create, capsys):
+    create.return_value = _fake_response("rm -rf /tmp/some", finish_reason="length")
+    with pytest.raises(SystemExit) as exc:
+        oa.call_open_ai("list files", "/bin/bash", CONFIG)
+    assert exc.value.code == -1
+    assert "cut off at the max_completion_tokens limit (500)" in capsys.readouterr().out

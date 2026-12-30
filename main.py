@@ -4,6 +4,7 @@
 import os
 import sys
 import warnings
+from typing import Any
 
 # macOS system Python links ssl against LibreSSL; urllib3 v2 warns about it on import.
 # HTTPS still works, so hide this one warning. Must run before anything imports urllib3.
@@ -14,18 +15,24 @@ import yaml
 
 # Formatting and colorization
 import colorama
+from termcolor import colored
 
 from app import __version__
-from app.utils.formatting import  check_for_issue, check_for_markdown, display_response_command_and_prompt_user_input, evaluate_input
-from app.utils.openai import call_open_ai, set_api_key
+from app.utils.formatting import check_for_issue, check_for_markdown, display_response_command_and_prompt_user_input, evaluate_input
+from app.utils.openai import call_open_ai, get_max_completion_tokens, set_api_key
+
+
+# Directory of this file (also when it is run through an alias), which holds config.yaml
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+CONFIG_FILE = os.path.join(PROJECT_ROOT, "config.yaml")
 
 
 #Enable color output on Windows using colorama
-colorama.init() 
+colorama.init()
 
 
-# Print the usage information upon base command invokation
-def print_usage():
+# Print the usage information upon base command invocation
+def print_usage(config):
     print()
     print("chat-cli v" + __version__)
     print("AI Superpowers in your Terminal >_")
@@ -41,64 +48,103 @@ def print_usage():
     print("  Options:")
     print("    -a, --ask            Ask the user for confirmation before executing any command.")
     print("                         Used only after the alias name and before PROMPT along with Safety config set to 'Off'")
+    print("    -h, --help           Show this usage information.")
+    print("    -v, --version        Show the installed version.")
     print()
+    temperature = config.get("temperature")
+    max_completion_tokens = get_max_completion_tokens(config)
     print("* Model        : " + str(config["model"]))
-    print("* Temperature  : " + str(config["temperature"]))
-    print("* Max. Tokens  : " + str(config["max_completion_tokens"]))
-    print("* Safety       : On" if bool(config["safety"]) is True else "* Safety       : Off")
+    print("* Temperature  : " + (str(temperature) if temperature is not None else "API default"))
+    print("* Max. Tokens  : " + (str(max_completion_tokens) if max_completion_tokens is not None else "API default"))
+    # Safety is only off when explicitly disabled (false/0), matching the confirmation prompt logic
+    print("* Safety       : " + ("Off" if config.get("safety") == False else "On"))
     print()
+
+
+def fail(message):
+    print(colored("Failed: " + message, 'red'))
+    sys.exit(-1)
 
 
 # Read the configuration file
-def read_config() -> any:
+def read_config() -> Any:
     """
-    Find the executing directory (e.g. in case an alias is set)
-    so that we can find the config file
+    Read config.yaml next to this file, or exit with a short message if it is unusable
     """
-    clio_path = os.path.abspath(__file__)
-    prompt_path = os.path.dirname(clio_path)
+    try:
+        with open(CONFIG_FILE, 'r', encoding="utf-8") as file:
+            config = yaml.safe_load(file)
+    except FileNotFoundError:
+        fail(f"{CONFIG_FILE} not found. Create it from config.yaml.example")
+    except yaml.YAMLError as error:
+        fail(f"{CONFIG_FILE} is not valid YAML: {error}")
+    if not isinstance(config, dict):
+        fail(f"{CONFIG_FILE} is empty or invalid. Create it from config.yaml.example")
+    if not config.get("model"):
+        fail(f"'model' is not set in {CONFIG_FILE}. See config.yaml.example")
+    return config
 
-    config_file = os.path.join(prompt_path, "config.yaml")
-    with open(config_file, 'r') as file:
-        return yaml.safe_load(file)
-    
+
+# Pick the shell that runs the generated commands
+def get_shell():
+    """
+    Unix based SHELL from the environment (/bin/bash, /bin/zsh), otherwise
+    PowerShell on Windows and /bin/sh on other systems where $SHELL is not set
+    """
+    return os.environ.get("SHELL") or ("powershell.exe" if os.name == "nt" else "/bin/sh")
+
 
 # Main Driver Code
-if __name__ == "__main__":
+def main():
     """
     Entry point of the application in the inline mode
     """
+    first_argument = sys.argv[1] if len(sys.argv) > 1 else None
+
+    # Needs neither the config nor an API key
+    if first_argument in ("-v", "--version"):
+        print("chat-cli v" + __version__)
+        sys.exit(0)
+
     config = read_config()
-    set_api_key(config)
 
-    # Unix based SHELL (/bin/bash, /bin/zsh), otherwise assuming it's Windows
-    shell = os.environ.get("SHELL", "powershell.exe") 
-    
-    command_start_idx  = 1     # Question starts at which argv index?
-    ask_flag = False           # safety switch -a command line argument
-    clio = ""                  # user's answer to safety switch (-a) question y/n
-
-    # Parse arguments and make sure we have at least a single word
-    if len(sys.argv) < 2:
+    if first_argument is None:
         # TODO: if it is a single word 'chat', open app in shell mode
-        print_usage()
+        print_usage(config)
         sys.exit(-1)
-  
+
+    if first_argument in ("-h", "--help"):
+        print_usage(config)
+        sys.exit(0)
+
     # Safety switch via argument -a (local override of global setting)
     # Force Y/n questions before running the command
-    if sys.argv[1] == "-a" or sys.argv[1] == "--ask":
-        ask_flag = True
-        command_start_idx = 2
-  
-    # To allow easy/natural use we don't require the input to be a 
+    ask_flag = first_argument in ("-a", "--ask")
+
+    # To allow easy/natural use we don't require the input to be a
     # single string. So, the user can just type clio what is the time
     # without having to put the question between ''
-    arguments = sys.argv[command_start_idx:]  # arguments are the final set of words that are sent to OpenAI as final prompt
-    user_prompt = " ".join(arguments)
+    user_prompt = " ".join(sys.argv[2 if ask_flag else 1:])
 
-    response_command = call_open_ai(user_prompt, shell, config)  # the response as shell command that comes back from OpenAI
-    check_for_issue(response_command)  # should check if the response command is valid and doesn't produce errors
-    check_for_markdown(response_command)
-    user_input = display_response_command_and_prompt_user_input(response_command, config, ask_flag)  # prompt asking the user for confirmation before executing any command
-    print()  # prints a new line before the result of the final command executed
-    evaluate_input(user_input, response_command, shell, config, ask_flag)  # evaluate/execute the command
+    shell = get_shell()
+    set_api_key(config)
+
+    try:
+        response_command = call_open_ai(user_prompt, shell, config)  # the response as shell command that comes back from OpenAI
+        check_for_issue(response_command)  # exits if the response is empty or a refusal instead of a command
+        check_for_markdown(response_command)
+        user_input = display_response_command_and_prompt_user_input(response_command, config, ask_flag)  # prompt asking the user for confirmation before executing any command
+        print()  # prints a new line before the result of the final command executed
+        evaluate_input(user_input, response_command, shell, config, ask_flag)  # evaluate/execute the command
+    except KeyboardInterrupt:
+        # Ctrl+C (e.g. at the confirmation prompt): exit quietly instead of printing a traceback
+        print()
+        sys.exit(130)
+    except EOFError:
+        # Ctrl+D at a prompt: treat it as "no" and do nothing
+        print()
+        sys.exit(-1)
+
+
+if __name__ == "__main__":
+    main()

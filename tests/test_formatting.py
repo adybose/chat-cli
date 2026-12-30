@@ -16,6 +16,7 @@ CONFIG_UNSAFE = {"safety": False, "model": "m", "temperature": 0, "max_completio
     "I'm sorry, that is not possible",
     "I'm not sure",
     "I am unable to help",
+    "I\u2019m sorry, that is not possible",
 ])
 def test_check_for_issue_exits_on_apology(response, capsys):
     with pytest.raises(SystemExit) as exc:
@@ -115,6 +116,7 @@ def test_evaluate_input_copies_to_clipboard(user_input, capsys):
 
 def test_evaluate_input_copy_skipped_without_display():
     with mock.patch.object(fmt.os, "name", "posix"), \
+         mock.patch.object(fmt.sys, "platform", "linux"), \
          mock.patch.object(fmt, "missing_posix_display", return_value=True), \
          mock.patch.object(fmt.pyperclip, "copy") as copy:
         assert fmt.evaluate_input("c", "ls", "/bin/bash", CONFIG_SAFE) is None
@@ -169,6 +171,7 @@ def test_display_ask_flag_overrides_safety_off():
 
 def test_display_hides_copy_option_without_display(capsys):
     with mock.patch.object(fmt.os, "name", "posix"), \
+         mock.patch.object(fmt.sys, "platform", "linux"), \
          mock.patch.object(fmt, "missing_posix_display", return_value=True), \
          mock.patch("builtins.input", return_value="y"):
         fmt.display_response_command_and_prompt_user_input("ls", CONFIG_SAFE)
@@ -177,6 +180,26 @@ def test_display_hides_copy_option_without_display(capsys):
     assert "Execute command? [Y]es [n]o [m]odify ==> " in out
 
 
-def test_display_default_config_raises_keyerror():
-    with pytest.raises(KeyError):
-        fmt.display_response_command_and_prompt_user_input("ls")
+@pytest.mark.parametrize("config", [None, {}, {"safety": None}])
+def test_display_keeps_safety_on_when_not_configured(config):
+    with mock.patch("builtins.input", return_value="n") as inp:
+        assert fmt.display_response_command_and_prompt_user_input("ls", config) == "n"
+    inp.assert_called_once()
+
+
+# ---------- clipboard ----------
+
+def test_clipboard_is_available_on_macos_without_display():
+    with mock.patch.object(fmt.os, "name", "posix"), \
+         mock.patch.object(fmt.sys, "platform", "darwin"), \
+         mock.patch.object(fmt, "missing_posix_display", return_value=True):
+        assert fmt.clipboard_unavailable() is False
+
+
+def test_evaluate_input_reports_missing_clipboard_mechanism(capsys):
+    with mock.patch.object(fmt, "clipboard_unavailable", return_value=False), \
+         mock.patch.object(fmt.pyperclip, "copy", side_effect=fmt.pyperclip.PyperclipException):
+        fmt.evaluate_input("c", "ls", "/bin/bash", CONFIG_SAFE)
+    out = capsys.readouterr().out
+    assert "could not find a clipboard mechanism" in out
+    assert "Copied Command" not in out
